@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Last Breath: Earth’s Final Ecosystem</title>
+<meta name="claude:search" content="A browser-based 3D third-person open-world survival game built with Three.js. Walk a 300 by 300 world, gather resources, craft tools, plant trees, clean a river, rescue wildlife and watch a dead planet turn green. Low-poly, Minecraft-like freedom with an ecological-restoration theme.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{--ash:#1b1d18;--moss:#9fd36b;--bone:#ece6d3;--rust:#d2773f;--ice:#8fd3ea;--pn:rgba(22,25,19,.82);box-sizing:border-box}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--ash);color:var(--bone);font:500 14px 'Bricolage Grotesque','Trebuchet MS',sans-serif}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.box{position:absolute;background:var(--pn);border-radius:10px;padding:9px 12px;backdrop-filter:blur(4px)}
+#vit{left:14px;top:14px;width:190px}#ind{right:14px;top:14px;width:200px}#mis{left:14px;bottom:14px;max-width:300px;font-size:13px}
+#res{right:14px;bottom:14px;display:flex;gap:10px;font-size:13px;flex-wrap:wrap;max-width:330px}
+#hot{left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;background:none;padding:0}
+.sl{width:58px;height:54px;background:var(--pn);border:2px solid transparent;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;text-align:center;line-height:1.1}
+.sl.on{border-color:var(--moss)}.sl.off{opacity:.35}.sl b{font-size:10px;color:var(--moss)}
+.row{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px}.row span{width:64px}
+.bar{flex:1;height:7px;background:#0006;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--moss);transition:width .3s}
+#pr{left:50%;top:60%;transform:translateX(-50%);font-size:16px;font-weight:600;display:none}
+#toast{left:50%;top:14px;transform:translateX(-50%);display:none;max-width:60vw;text-align:center}
+#ch{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff8;display:none}
+kbd{background:#fff2;border-radius:4px;padding:1px 6px;font-family:inherit}
+#ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,12,8,.7);z-index:5}
+.pn{width:min(780px,94vw);max-height:86vh;overflow:auto;background:#1f2319;border-radius:14px;padding:22px 26px;border:1px solid #fff2}
+.pn h1{font-size:44px;margin:0 0 4px;font-weight:800;letter-spacing:-.02em}.pn h2{margin:0 0 12px}.pn h3{margin:18px 0 8px;color:var(--moss)}
+.tabs{display:flex;gap:6px;margin-bottom:16px}.tabs button{flex:1}
+button{font:inherit;font-weight:600;color:var(--bone);background:#ffffff14;border:1px solid #fff3;border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled){background:#ffffff26}button.pri,.tabs .on{background:var(--moss);color:#1b1d18;border-color:var(--moss)}button:disabled{opacity:.35;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}.it{background:#ffffff0f;border-radius:8px;padding:10px;text-align:center}.it b{display:block;font-size:24px;color:var(--moss)}
+.rc{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #fff1}.rc i{display:block;font-size:12px;opacity:.7;font-style:normal}
+.ms{margin:0 0 14px;padding:10px 14px;border-left:3px solid #fff3}.ms.cur{border-color:var(--moss)}.ms.done{opacity:.55}
+.ok{color:var(--moss)}p{line-height:1.5;max-width:62ch}canvas#mp{width:100%;max-width:520px;border-radius:8px;display:block;margin:auto}
+@media(max-width:700px){#ind,#res{display:none}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud"><div id="ch"></div>
+<div class="box" id="vit"></div><div class="box" id="ind"></div><div class="box" id="mis"></div>
+<div class="box" id="res"></div><div class="box" id="hot"></div><div class="box" id="pr"></div><div class="box" id="toast"></div></div>
+<div id="ov"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let seed=7;const R=()=>(seed=(seed*1664525+1013904223)>>>0)/4294967296;
+const sm=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+/* ---------- WORLD FUNCTIONS ---------- */
+const rz=x=>48+10*Math.sin(x/35),PO=[[-50,30],[-75,-35],[-35,-45],[45,-25]];
+const RN=['The Dying Forest','The Polluted River','The Silent Savannah','The Frozen Frontier','Restoration Base'];
+function hr(x,z){let h=6.5+3.2*Math.sin(x/23)*Math.cos(z/19)+1.8*Math.sin(x/9+z/13)+.8*Math.sin(x/4.1)*Math.cos(z/5.3);
+ h+=sm(-65,-125,z)*(10+7*Math.sin(x/17)*Math.cos(z/11));h+=sm(125,150,Math.max(Math.abs(x),Math.abs(z)))*14;
+ const b=sm(30,12,Math.hypot(x,z));h=h*(1-b)+5*b;const w=sm(11,4,Math.abs(z-rz(x)));return h*(1-w)-1.6*w}
+function hAt(x,z){let h=hr(x,z);for(const[p,q]of PO){const w=sm(9,5,Math.hypot(x-p,z-q));if(w>0)h=h*(1-w)+hr(p,q)*w}return h}
+function reg(x,z){if(Math.abs(z-rz(x))<13)return 1;if(z<-70)return 3;if(Math.hypot(x,z)<24)return 4;if(x>25&&z<45)return 2;return 0}
+/* ---------- THREE SETUP ---------- */
+const rd=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});rd.setPixelRatio(Math.min(devicePixelRatio,1.5));rd.shadowMap.enabled=true;
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(65,1,.1,420);
+sc.background=new THREE.Color(0x9a8f7a);sc.fog=new THREE.Fog(0x9a8f7a,40,230);
+const hemi=new THREE.HemisphereLight(0xdfe8ff,0x4a3f2a,.7),sun=new THREE.DirectionalLight(0xfff0d0,.9);
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);const sh=sun.shadow.camera;sh.left=sh.bottom=-45;sh.right=sh.top=45;sh.far=200;sc.add(hemi,sun,sun.target);
+function resize(){rd.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',resize);resize();
+/* terrain with per-vertex restoration */
+const tg=new THREE.PlaneGeometry(300,300,120,120);tg.rotateX(-Math.PI/2);
+const tp=tg.attributes.position,V=tp.count,rest=new Float32Array(V),DC=[],LC=[],col=new Float32Array(V*3);
+tg.setAttribute('color',new THREE.BufferAttribute(col,3));
+const PAL=[[[.3,.24,.17],[.2,.5,.18]],[[.36,.31,.23],[.25,.55,.25]],[[.62,.5,.28],[.55,.64,.25]],[[.88,.92,.95],[.72,.9,.8]],[[.45,.42,.37],[.3,.55,.22]]];
+for(let i=0;i<V;i++){const x=tp.getX(i),z=tp.getZ(i);tp.setY(i,hAt(x,z));const p=PAL[reg(x,z)],n=(R()-.5)*.08;DC.push(p[0].map(v=>v+n));LC.push(p[1].map(v=>v+n))}
+tg.computeVertexNormals();
+function paint(){for(let i=0;i<V;i++){const r=Math.min(1,rest[i]);for(let k=0;k<3;k++)col[i*3+k]=DC[i][k]+(LC[i][k]-DC[i][k])*r}tg.attributes.color.needsUpdate=true}paint();
+const terrain=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1}));terrain.receiveShadow=true;sc.add(terrain);
+function addRest(x,z,r,a){for(let i=0;i<V;i++){const d=Math.hypot(tp.getX(i)-x,tp.getZ(i)-z);if(d<r)rest[i]=Math.min(1.2,rest[i]+a*(1-d/r))}paint()}
+const wmat=new THREE.MeshStandardMaterial({color:0x5a4a2a,transparent:true,opacity:.85,roughness:.25,metalness:.1});
+const water=new THREE.Mesh(new THREE.PlaneGeometry(320,320).rotateX(-Math.PI/2),wmat);sc.add(water);
+const pmat=new THREE.MeshStandardMaterial({color:0x4a5a1a,roughness:.3});
+PO.forEach(([x,z])=>{const m=new THREE.Mesh(new THREE.CircleGeometry(5.5,14).rotateX(-Math.PI/2),pmat);m.position.set(x,hAt(x,z)+.12,z);sc.add(m)});
+/* ---------- OBJECT FACTORIES ---------- */
+const cols=[],nodes=[],ZM=new THREE.Matrix4().makeScale(0,0,0),O=new THREE.Object3D(),std=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,flatShading:true},o));
+function pick(f){for(let k=0;k<500;k++){const x=(R()-.5)*290,z=(R()-.5)*290;if(R()<f(x,z))return[x,z]}return null}
+const BM=new THREE.Matrix4().makeRotationZ(.9).setPosition(0,3.6,0),M2=new THREE.Matrix4();
+function mk(k,geo,mat,n,f,o={}){const m=new THREE.InstancedMesh(geo,mat,n),m2=o.g2?new THREE.InstancedMesh(o.g2,mat,n):null;m.castShadow=true;m.frustumCulled=false;sc.add(m);if(m2){m2.castShadow=true;m2.frustumCulled=false;sc.add(m2)}
+ const sr=o.s||[1,1];
+ for(let i=0;i<n;i++){const p=pick(f);if(!p){m.setMatrixAt(i,ZM);m2&&m2.setMatrixAt(i,ZM);continue}
+  const[x,z]=p,s=sr[0]+R()*(sr[1]-sr[0]);O.position.set(x,hAt(x,z)+(o.y||0),z);O.rotation.set((R()-.5)*(o.tilt||0),R()*6.28,(R()-.5)*(o.tilt||0));O.scale.set(s,s*(o.sy||1),s);O.updateMatrix();
+  m.setMatrixAt(i,O.matrix);if(m2){M2.multiplyMatrices(O.matrix,BM);m2.setMatrixAt(i,M2)}
+  if(o.col)m.setColorAt(i,new THREE.Color(o.col()));
+  const c=o.r?[x,z,o.r*s,o.h?o.h*s:9]:null;if(c)cols.push(c);
+  if(o.int)nodes.push({id:nodes.length,k,x,z,m,m2,i,on:true,c})}
+ m.instanceMatrix.needsUpdate=true;if(m2)m2.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;return m}
+const rg=(a,b)=>(x,z)=>reg(x,z)===a?b:0,far=(x,z)=>Math.hypot(x,z);
+const treeF=(x,z)=>{if(hAt(x,z)<1)return 0;const r=reg(x,z),d=far(x,z);if(r===0)return d<32&&d>14?2.5:(d>=32?.9:0);if(r===4)return d>14?2.5:0;return r===2?.08:r===3?.12:0};
+mk('tree',new THREE.CylinderGeometry(.18,.42,6,6).translate(0,3,0),std(0x4a3a2c),170,treeF,{g2:new THREE.CylinderGeometry(.05,.15,2.6,4).translate(0,1.3,0),s:[.8,1.4],tilt:.25,r:.5,int:1});
+mk('rock',new THREE.DodecahedronGeometry(1),std(0x7b7a76),50,(x,z)=>hAt(x,z)<1?0:{0:.3,1:.1,2:.4,3:.5,4:far(x,z)>12?.5:0}[reg(x,z)],{s:[.8,2],sy:.7,y:.2,r:.9,h:.8,int:1});
+mk('seed',new THREE.SphereGeometry(.28,6,5),std(0xb8e04a,{emissive:0x5a8a10}),45,(x,z)=>{const r=reg(x,z);return hAt(x,z)>1&&(r===0||r===2||r===4)?.08:0},{y:.35,int:1});
+mk('plastic',new THREE.BoxGeometry(.7,.3,.5),std(0xffffff),18,(x,z)=>reg(x,z)===1&&Math.abs(z-rz(x))<9?.8:0,{y:.2,tilt:1,col:()=>[0xe0405a,0x3aa0e0,0xf2c230,0xeeeeee][R()*4|0],int:1});
+mk('scrap',new THREE.BoxGeometry(.8,.5,.6),std(0x8a8d94,{metalness:.5}),16,(x,z)=>{const r=reg(x,z),d=far(x,z);return hAt(x,z)>1&&((r===0||r===4)&&d>9&&d<45?.5:r===2?.1:0)},{y:.25,tilt:.8,int:1});
+mk('herb',new THREE.ConeGeometry(.35,.9,5).translate(0,.45,0),std(0xb06ad6,{emissive:0x5a2a80}),14,rg(0,.25),{int:1});
+mk('dry',new THREE.ConeGeometry(.12,.9,4).translate(0,.45,0),std(0xc9ad5a),600,(x,z)=>reg(x,z)===2?.7:0,{s:[.8,1.5]});
+mk('ice',new THREE.ConeGeometry(1.2,5,5).translate(0,2.5,0),std(0xa6e0f5,{transparent:true,opacity:.8}),35,rg(3,.6),{s:[.7,1.8],r:1.1,h:5});
+const WT=nodes.filter(n=>n.k==='plastic'||n.k==='scrap').length;
+function hide(n){if(n.m){n.m.setMatrixAt(n.i,ZM);n.m.instanceMatrix.needsUpdate=true}if(n.m2){n.m2.setMatrixAt(n.i,ZM);n.m2.instanceMatrix.needsUpdate=true}if(n.c)n.c[2]=0}
+function bx(w,h,d,c,x,y,z,p,o){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),std(c,o));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;(p||sc).add(m);return m}
+/* base + stations */
+const BY=hAt(0,0);bx(12,4,7,0x6f7a78,0,BY+2,-14);bx(4,.3,.1,0x7ee0d8,0,BY+3,-10.4,0,{emissive:0x2a8a84});cols.push([-4,-14,3,9],[0,-14,3,9],[4,-14,3,9]);
+const ST=[['craft',6,4,0xa07040],['store',-6,4,0x58606a],['board',0,8,0x7a5a30],['term',7,-5,0x3a4048],['upg',-7,-5,0x8a5a3a],['spring',-12,0,0x3a8ab0]];
+ST.forEach(([k,x,z,c])=>{const y=hAt(x,z);bx(1.8,1.2,1.2,c,x,y+.6,z,0,k==='term'||k==='spring'?{emissive:0x1a6a8a}:{});if(k==='term')bx(1.5,.8,.1,0x7ee0d8,x,y+1.5,z-.5,0,{emissive:0x3ab0a8});cols.push([x,z,1.1,2]);nodes.push({id:nodes.length,k,x,z,on:true})});
+function ruin(x,z){for(let i=0;i<3;i++){const a=i*2.1+R(),px=x+Math.cos(a)*4,pz=z+Math.sin(a)*4,w=bx(5,1.5+R()*2.5,.5,0x8a8780,px,hAt(px,pz)+1,pz);w.rotation.y=a+1.57;cols.push([px,pz,1.8,3])}}
+[[-60,-20],[-85,40],[-50,80],[70,-10],[90,-40],[60,25]].forEach(p=>ruin(...p));
+const PX=18,PZ=rz(PX)-10,PY=hAt(PX,PZ),PS=new THREE.Group();PS.position.set(PX,PY,PZ);sc.add(PS);
+bx(3,1.4,3,0x6a7078,0,.7,0,PS);const rotor=bx(.4,2.4,.4,0x888,0,2.4,0,PS);const pl2=new THREE.PointLight(0x5ae0ff,0,18);pl2.position.y=3;PS.add(pl2);
+PS.children[0].rotation.z=.12;rotor.rotation.z=.8;cols.push([PX,PZ,2,3]);nodes.push({id:nodes.length,k:'pstat',x:PX,z:PZ,on:true});
+/* soil patches */
+const SP=[],spm=new THREE.CircleGeometry(2.3,10).rotateX(-Math.PI/2);
+for(let i=0;i<24;i++){const p=pick((x,z)=>{const r=reg(x,z);return hAt(x,z)>1&&(r===0||r===2||r===4)&&far(x,z)>10?.2:0});if(!p)continue;const m=new THREE.Mesh(spm,new THREE.MeshStandardMaterial({color:0x2a1f14}));m.position.set(p[0],hAt(...p)+.2,p[1]);m.receiveShadow=true;sc.add(m);SP.push({id:i,x:p[0],z:p[1],m,on:false})}
+/* ---------- PLANTS, GRASS ---------- */
+const GM=new THREE.InstancedMesh(new THREE.ConeGeometry(.13,.8,4).translate(0,.4,0),new THREE.MeshStandardMaterial({color:0x58bd38}),2000),FM=new THREE.InstancedMesh(new THREE.OctahedronGeometry(.17),new THREE.MeshStandardMaterial({color:0xffffff}),700);
+GM.frustumCulled=FM.frustumCulled=false;for(let i=0;i<2000;i++)GM.setMatrixAt(i,ZM);for(let i=0;i<700;i++){FM.setMatrixAt(i,ZM);FM.setColorAt(i,new THREE.Color(1,1,1))}sc.add(GM,FM);let gi=0,fi=0;
+function grass(x,z,n,r){for(let k=0;k<n;k++){const a=Math.random()*6.28,d=Math.sqrt(Math.random())*r,px=x+Math.cos(a)*d,pz=z+Math.sin(a)*d,h=hAt(px,pz);if(h<.5||Math.abs(pz-rz(px))<10)continue;O.rotation.set(0,Math.random()*6,0);O.scale.setScalar(.7+Math.random()*.8);
+ if(k%4===0){O.position.set(px,h+.45,pz);O.updateMatrix();FM.setMatrixAt(fi%700,O.matrix);FM.setColorAt(fi%700,new THREE.Color([0xff6b8a,0xffd23f,0xb58cff,0xfff4e0][k%16>>2]));fi++}else{O.position.set(px,h,pz);O.updateMatrix();GM.setMatrixAt(gi%2000,O.matrix);gi++}}
+ GM.instanceMatrix.needsUpdate=FM.instanceMatrix.needsUpdate=FM.instanceColor.needsUpdate=true}
+const TR=[],tgm=[new THREE.CylinderGeometry(.2,.35,3,6),[0,1,2].map(j=>new THREE.ConeGeometry(2.2-j*.5,2.6,7))],lm=[std(0x3f9a2e),std(0x56b23a)],tm=std(0x6b4a2c);
+function tree(x,z,inst){const g=new THREE.Group(),t=new THREE.Mesh(tgm[0],tm);t.position.y=1.5;t.castShadow=true;g.add(t);const lmat=lm[(x*7|0)&1];tgm[1].forEach((cg,j)=>{const c=new THREE.Mesh(cg,lmat);c.position.y=3.2+j*1.3;c.castShadow=true;g.add(c)});
+ g.position.set(x,hAt(x,z),z);g.scale.setScalar(inst?1:.12);sc.add(g);TR.push({g,t:inst?1:0});cols.push([x,z,.5,9])}
+const SHL=[];function shelter(x,z){const g=new THREE.Group();g.position.set(x,hAt(x,z),z);bx(3,1.6,2.4,0x9a6a3a,0,.8,0,g);const r=bx(3.6,.3,3,0x5a3a20,0,1.8,0,g);r.rotation.z=.15;bx(.8,1,.1,0x2a1a10,0,.5,1.25,g);sc.add(g);cols.push([x,z,1.8,2])}
+/* ---------- PLAYER ---------- */
+const pl=new THREE.Group();sc.add(pl);
+const limb=(x,y,c,w,h)=>{const g=new THREE.Group();g.position.set(x,y,0);bx(w,h,w,c,0,-h/2,0,g);pl.add(g);return g};
+const lL=limb(-.2,.9,0x3a3f44,.28,.9),lR=limb(.2,.9,0x3a3f44,.28,.9),aL=limb(-.5,1.65,0x2f6f73,.24,.8),aR=limb(.5,1.65,0x2f6f73,.24,.8);
+bx(.7,.85,.4,0x2f6f73,0,1.3,0,pl);bx(.5,.5,.5,0xe0b48a,0,1.95,0,pl);bx(.56,.2,.56,0xd2773f,0,2.22,0,pl);bx(.5,.7,.25,0xd2773f,0,1.3,-.3,pl);bx(.3,.12,.1,0x7ee0d8,0,2,.27,pl,{emissive:0x3ab0a8});
+pl.traverse(o=>{if(o.isMesh)o.castShadow=true});
+/* ---------- STATE ---------- */
+const KEY='lastbreath3d_v1',IN={wood:'Wood',stone:'Stone',seeds:'Seeds',scrap:'Scrap metal',herb:'Medicinal plants',water:'Clean water',plastic:'Recyclable plastic'};
+const fresh=()=>({inv:{wood:0,stone:0,seeds:0,scrap:0,herb:0,water:0,plastic:0},tools:{shovel:0,scanner:0,purifier:0,medkit:0,shelter:0},
+ st:{wood:0,seeds:0,planted:0,soil:0,plastic:0,scrap:0,herb:0,term:0,found:0,repaired:0,purif:0,inj:0,med:0,saved:0,shelters:0,store:0,up:0},
+ mi:0,hp:100,stam:100,max:100,planted:[],soilDone:[],removed:[],shelters:[],tired:0});
+let S=fresh();const P={x:0,y:5,z:3,vy:0,g:true,ry:Math.PI,vx:0,vz:0,sw:0,ph:0};let yaw=0,pitch=.35,eq=0,playing=false,panel=null,sens=1,keys={},toastT=0;
+const soil=()=>clamp(8+7*S.st.soil+1.2*S.st.planted,0,100),wq=()=>clamp(12+2.5*S.st.plastic+(S.st.repaired?30:0)+3*S.st.purif,0,100),
+ poll=()=>clamp(85-40*(S.st.plastic+S.st.scrap)/WT-(S.st.repaired?15:0)-2*S.st.purif-soil()*.2,0,100),
+ bio=()=>clamp(5+1.8*S.st.planted+2*S.st.soil+.3*(wq()-12)+6*S.st.shelters+4*S.st.saved,0,100);
+const cnt=a=>animals.filter(n=>a.includes(n.t)).length;
+const MS=[{n:'A new beginning',o:[['Access the research terminal',()=>S.st.term,1],['Collect wood',()=>S.st.wood,3],['Craft a restoration shovel',()=>S.tools.shovel,1],['Plant your first tree',()=>S.st.planted,1]]},
+{n:'The dying forest',o:[['Find seeds',()=>S.st.seeds,10],['Plant trees',()=>S.st.planted,10],['Restore damaged soil patches',()=>S.st.soil,5]]},
+{n:'The poisoned river',o:[['Collect plastic waste',()=>S.st.plastic,10],['Find the broken purification station',()=>S.st.found,1],['Repair the station',()=>S.st.repaired,1],['River water quality',()=>Math.floor(wq()),70]]},
+{n:'The silent wildlife',o:[['Find the injured deer',()=>S.st.inj,1],['Collect medicinal plants',()=>S.st.herb,3],['Craft a medical kit',()=>S.st.med,1],['Rescue the deer',()=>S.st.saved,1],['Build a wildlife shelter',()=>S.st.shelters,1]]},
+{n:'The last ecosystem',o:[['Biodiversity',()=>Math.floor(bio()),60],['Soil health',()=>Math.floor(soil()),50],['Herbivores living here',()=>cnt(['rabbit','deer','bird']),4],['Predators have returned',()=>cnt(['fox','wolf']),1]]}];
+const RC=[{n:'Restoration shovel',c:{wood:3,stone:1},d:'Restores soil, plants trees',f:()=>{S.tools.shovel=1}},
+{n:'Environmental scanner',c:{scrap:3,plastic:1},d:'Reads local ecosystem health',f:()=>{S.tools.scanner=1}},
+{n:'Water purifier',c:{scrap:4,plastic:3},d:'Cleans river water (uses clean water)',f:()=>{S.tools.purifier=1}},
+{n:'Tree planting kit',c:{wood:2,stone:1},d:'Bundles 4 seeds',f:()=>{S.inv.seeds+=4}},
+{n:'Wildlife shelter',c:{wood:6,scrap:2},d:'A habitat animals return to',f:()=>{S.tools.shelter++}},
+{n:'Medical kit',c:{herb:3,water:1},d:'Treats an injured animal',f:()=>{S.tools.medkit++;S.st.med++}}];
+const TN=['Hands','Shovel','Scanner','Purifier','Med kit','Shelter'],own=i=>[1,S.tools.shovel,S.tools.scanner,S.tools.purifier,S.tools.medkit,S.tools.shelter][i];
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';toastT=3}
+function add(k,a,stat){S.inv[k]+=a;if(stat)S.st[stat]+=a;toast('+'+a+' '+IN[k])}
+/* ---------- WILDLIFE ---------- */
+const animals=[],SPC={rabbit:{c:0xb9a88a,s:.55,v:3.5,p:1},bird:{c:0x4a90c8,s:.4,v:5,p:1,f:1},deer:{c:0x9a6b3c,s:1.2,v:4,p:1},fox:{c:0xd2691e,s:.8,v:4.5},wolf:{c:0x777b80,s:1.1,v:5}};
+function mkA(t,x,z){const d=SPC[t],g=new THREE.Group(),legs=[];bx(.6,.5,1.2,d.c,0,.7,0,g);bx(.35,.35,.4,d.c,0,.95,.7,g);
+ if(d.f){bx(1.4,.08,.4,d.c,0,.8,0,g)}else for(const[a,b]of[[-.2,.4],[.2,.4],[-.2,-.4],[.2,-.4]]){const l=bx(.1,.45,.1,0x3a2a20,a,.22,b,g);legs.push(l)}
+ g.scale.setScalar(d.s);g.position.set(x,hAt(x,z),z);sc.add(g);const a={g,t,tx:x,tz:z,w:Math.random()*5,ph:Math.random()*6,legs};animals.push(a);return a}
+function anchors(){const a=[[0,-3],...S.planted,...S.shelters];SP.forEach(p=>p.on&&a.push([p.x,p.z]));return a}
+function spawnTick(){const b=bio(),al={rabbit:b/8|0,bird:b/10|0,deer:b>=25?(b-15)/12|0:0,fox:b>=40?1+(b>=55):0,wolf:b>=60?1:0},an=anchors();
+ for(const t in al)if(cnt([t])<al[t]){const[ax,az]=an[Math.random()*an.length|0],x=ax+(Math.random()-.5)*14,z=az+(Math.random()-.5)*14;if(hAt(x,z)>.8&&reg(x,z)!==1){mkA(t,x,z);toast('A '+t+' has returned to the land');break}}}
+let inj=null,mark=null;
+(function(){const x=-62,z=12;inj=mkA('deer',x,z);animals.pop();inj.g.rotation.z=1.5;inj.g.position.y+=.4;inj.x=x;inj.z=z;mark=bx(.3,.3,.3,0xff3030,x,hAt(x,z)+3,z,0,{emissive:0xff2020});cols.push([x,z,.8,1]);nodes.push({id:nodes.length,k:'deer',x,z,on:true})})();
+function rescue(q){inj.g.rotation.z=0;inj.g.position.y=hAt(inj.x,inj.z);sc.remove(mark);animals.push(inj);inj.tx=inj.x;inj.tz=inj.z;if(!q){S.tools.medkit--;S.st.saved=1;addRest(inj.x,inj.z,9,.6);grass(inj.x,inj.z,40,7);toast('The deer stands and trots away. Rescued!')}}
+function animUpd(dt){for(const a of animals){const d=SPC[a.t],dp=Math.hypot(P.x-a.g.position.x,P.z-a.g.position.z);a.w-=dt;
+ if(d.p&&dp<8&&!d.f){const dx=a.g.position.x-P.x,dz=a.g.position.z-P.z;a.tx=a.g.position.x+dx*2;a.tz=a.g.position.z+dz*2;a.w=1}
+ else if(a.w<=0){a.w=2+Math.random()*4;const x=a.g.position.x+(Math.random()-.5)*16,z=a.g.position.z+(Math.random()-.5)*16;if(d.f||(reg(x,z)!==1&&hAt(x,z)>.8&&!(reg(x,z)===1&&wq()<60))){a.tx=x;a.tz=z}}
+ const dx=a.tx-a.g.position.x,dz=a.tz-a.g.position.z,l=Math.hypot(dx,dz);a.ph+=dt*8;
+ if(l>.5){const sp=d.v*(dp<8&&d.p?1.4:.7)*dt;let nx=a.g.position.x+dx/l*sp,nz=a.g.position.z+dz/l*sp;if(!d.f&&hAt(nx,nz)<.6){a.w=0;continue}a.g.position.x=nx;a.g.position.z=nz;a.g.rotation.y=Math.atan2(dx,dz);a.legs.forEach((lg,i)=>lg.rotation.x=Math.sin(a.ph+i*1.6)*.7)}
+ a.g.position.y=hAt(a.g.position.x,a.g.position.z)+(d.f?4+Math.sin(a.ph*.4)*.8:0)}}
+/* ---------- ATMOSPHERE ---------- */
+const clouds=[];for(let i=0;i<14;i++){const g=new THREE.Group();for(let j=0;j<3;j++){const m=new THREE.Mesh(new THREE.SphereGeometry(6+Math.random()*4,6,5),new THREE.MeshBasicMaterial({color:0x6e6a64,transparent:true,opacity:.85}));m.position.set(j*8,Math.random()*2,Math.random()*4);m.scale.y=.45;g.add(m)}g.position.set((Math.random()-.5)*400,55+Math.random()*20,(Math.random()-.5)*400);sc.add(g);clouds.push(g)}
+const PN=500,pp=new Float32Array(PN*3);for(let i=0;i<PN;i++){pp[i*3]=(Math.random()-.5)*70;pp[i*3+1]=Math.random()*25;pp[i*3+2]=(Math.random()-.5)*70}
+const pgeo=new THREE.BufferGeometry();pgeo.setAttribute('position',new THREE.BufferAttribute(pp,3));const pmat2=new THREE.PointsMaterial({size:.22,color:0x8a8174,transparent:true,opacity:.8});const pts=new THREE.Points(pgeo,pmat2);pts.frustumCulled=false;sc.add(pts);
+const cD=new THREE.Color(0x9a8f7a),cL=new THREE.Color(0x7ec0ee),cc=new THREE.Color();let vit=0;
+function atmos(){const v=(bio()+soil()+wq()+100-poll())/400;vit+=(v-vit)*.3;cc.lerpColors(cD,cL,vit);sc.background.copy(cc);sc.fog.color.copy(cc);hemi.intensity=.55+.4*vit;sun.intensity=.7+.5*vit;
+ wmat.color.lerpColors(new THREE.Color(0x5a4a2a),new THREE.Color(0x2e9fd0),wq()/100);wmat.opacity=.85-.2*wq()/100;pmat.color.lerpColors(new THREE.Color(0x4a5a1a),new THREE.Color(0x3aa0d0),wq()/100);
+ clouds.forEach(g=>g.children.forEach(m=>m.material.color.lerpColors(new THREE.Color(0x6e6a64),new THREE.Color(0xffffff),vit)));pmat2.color.lerpColors(new THREE.Color(0x8a8174),new THREE.Color(0xd8ff7a),vit)}
+/* ---------- ACTIONS ---------- */
+const front=d=>[P.x+Math.sin(P.ry)*d,P.z+Math.cos(P.ry)*d];
+function plant(x,z,q){tree(x,z,q);if(!q){S.planted.push([x,z]);S.st.planted++;addRest(x,z,10,.7);grass(x,z,30,7)}else addRest(x,z,10,.7)}
+function fixSoil(p,q){p.on=true;p.m.material.color.set(0x3f7a2a);addRest(p.x,p.z,8,.9);grass(p.x,p.z,50,5);if(!q){S.st.soil++;S.soilDone.push(p.id);toast('Soil restored. Life is returning.')}}
+function useTool(){P.sw=.35;const[fx,fz]=front(2.2);
+ if(eq===1&&S.tools.shovel){const p=SP.find(p=>!p.on&&Math.hypot(p.x-fx,p.z-fz)<3.6);if(p)return fixSoil(p);
+  if(S.inv.seeds<1)return toast('Nothing to dig here. Find a damaged soil patch, or bring a seed.');
+  if(hAt(fx,fz)<.8||reg(fx,fz)===1||cols.some(c=>c[2]>0&&Math.hypot(c[0]-fx,c[1]-fz)<c[2]+1.2))return toast('Not enough room to plant here.');
+  S.inv.seeds--;plant(fx,fz,false);toast('Tree planted. Watch it grow.')}
+ else if(eq===2&&S.tools.scanner){let b=1e9,bi=0;for(let i=0;i<V;i++){const d=Math.hypot(tp.getX(i)-P.x,tp.getZ(i)-P.z);if(d<b){b=d;bi=i}}toast(RN[reg(P.x,P.z)]+' · local vitality '+Math.round(clamp(rest[bi],0,1)*100)+'% · soil '+Math.round(soil())+' · water '+Math.round(wq())+' · pollution '+Math.round(poll())+' · biodiversity '+Math.round(bio()))}
+ else if(eq===3&&S.tools.purifier){if(Math.abs(P.z-rz(P.x))>17)return toast('Stand near the river to use the purifier.');if(S.inv.water<1)return toast('Needs 1 clean water. Draw some at the spring in base.');S.inv.water--;S.st.purif++;toast('Purifier run. River quality '+Math.round(wq())+'%')}
+ else if(eq===4&&S.tools.medkit){if(S.st.saved||Math.hypot(P.x-inj.x,P.z-inj.z)>6)return toast('No injured animal nearby.');rescue()}
+ else if(eq===5&&S.tools.shelter){if(hAt(fx,fz)<.8||reg(fx,fz)===1)return toast('Build the shelter on dry land.');S.tools.shelter--;S.st.shelters++;S.shelters.push([fx,fz]);shelter(fx,fz);addRest(fx,fz,8,.4);grass(fx,fz,30,5);toast('Wildlife shelter built')}
+ else if(eq===0){const n=near();n?act(n):toast('Equip a tool with 1–6.')}}
+const LAB={tree:'Chop dead tree',rock:'Mine stone',seed:'Collect seed pod',plastic:'Collect plastic waste',scrap:'Salvage scrap metal',herb:'Pick medicinal plant',craft:'Use workbench',store:'Open supply cache',board:'Read mission board',term:'Access research terminal',upg:'Upgrade station (3 scrap, 2 plastic: +20 stamina)',spring:'Draw clean water',pstat:'Inspect purification station',deer:'Examine injured deer'};
+function near(){let b=null,bd=2.6;for(const n of nodes){if(!n.on)continue;const d=Math.hypot(P.x-n.x,P.z-n.z)-(n.c?n.c[2]:0);if(d<bd){bd=d;b=n}}return b}
+function act(n){const k=n.k,rm=()=>{n.on=false;hide(n);S.removed.push(n.id)};
+ if(k==='tree'){add('wood',2,'wood');rm()}else if(k==='rock'){add('stone',2);rm()}else if(k==='seed'){add('seeds',1,'seeds');rm()}else if(k==='plastic'){add('plastic',1,'plastic');rm()}
+ else if(k==='scrap'){add('scrap',1,'scrap');rm()}else if(k==='herb'){add('herb',1,'herb');rm()}
+ else if(k==='craft')openP('craft');else if(k==='board')openP('mis');
+ else if(k==='term'){S.st.term=1;toast('Terminal: Earth Revival Initiative, year 2085. Four regions are failing. Restore them.')}
+ else if(k==='store'){if(S.st.store)return toast('The cache is empty.');S.st.store=1;S.inv.scrap+=3;S.inv.stone+=1;S.inv.seeds+=2;toast('Supply cache: +3 scrap, +1 stone, +2 seeds')}
+ else if(k==='upg'){if(S.inv.scrap<3||S.inv.plastic<2||S.max>=140)return toast(S.max>=140?'Fully upgraded.':'Needs 3 scrap and 2 plastic.');S.inv.scrap-=3;S.inv.plastic-=2;S.max+=20;toast('Stamina capacity upgraded to '+S.max)}
+ else if(k==='spring'){add('water',2)}
+ else if(k==='pstat'){S.st.found=1;if(S.st.repaired)return toast('Purification station is running.');if(S.inv.scrap<4||S.inv.wood<2)return toast('Broken. Repair needs 4 scrap metal and 2 wood.');S.inv.scrap-=4;S.inv.wood-=2;S.st.repaired=1;fixStation();toast('Station repaired. The river is filtering.')}
+ else if(k==='deer'){S.st.inj=1;toast(S.st.saved?'':'The deer is hurt. Craft a Med kit and use it here.')}}
+function fixStation(){pl2.intensity=1.4;rotor.rotation.z=0;rotor.material.emissive.set(0x2ab0d0)}
+function craft(i){const r=RC[i];for(const k in r.c)if(S.inv[k]<r.c[k])return;for(const k in r.c)S.inv[k]-=r.c[k];r.f();toast('Crafted: '+r.n);render()}
+/* ---------- HUD / PANELS ---------- */
+const bar=(l,v,c)=>`<div class=row><span>${l}</span><div class=bar><i style="width:${v}%;${c?'background:'+c:''}"></i></div></div>`;
+function hud(){const m=MS[S.mi];$('vit').innerHTML=bar('Health',S.hp,'#e8624f')+bar('Stamina',S.stam/S.max*100,S.tired?'#888':'#e8d36a');
+ $('ind').innerHTML=bar('Biodiversity',bio())+bar('Water',wq(),'#5ab8e0')+bar('Soil',soil(),'#b58a50')+bar('Pollution',poll(),'#a05a5a');
+ $('mis').innerHTML=m?`<b>${m.n}</b>`+m.o.map(([t,f,n])=>{const v=Math.min(f(),n);return`<div class="${v>=n?'ok':''}">${v>=n?'✓':'○'} ${t} ${n>1?v+'/'+n:''}</div>`}).join(''):'<b>All missions complete</b><div>The planet breathes again. Keep restoring.</div>';
+ $('res').innerHTML=Object.keys(IN).map(k=>`<span>${IN[k].split(' ')[0]} <b class=ok>${S.inv[k]}</b></span>`).join('');
+ $('hot').innerHTML=TN.map((n,i)=>`<div class="sl ${eq===i?'on':''} ${own(i)?'':'off'}"><b>${i+1}</b>${n}${i>3?' ×'+own(i):''}</div>`).join('')}
+function openP(n){panel=n;if(document.pointerLockElement)document.exitPointerLock();render()}
+function closeP(){panel=null;$('ov').style.display='none';lock()}
+function lock(){try{const p=$('c').requestPointerLock();p&&p.catch&&p.catch(()=>{})}catch(e){}}
+function render(){if(!panel)return;const T=[['pack','Pack'],['craft','Workbench'],['mis','Missions'],['map','Map'],['pause','Menu']];let h='<div class=tabs>'+T.map(([k,l])=>`<button data-p=${k} class="${panel===k?'on':''}">${l}</button>`).join('')+'</div>';
+ if(panel==='pack'){h+='<h2>Field pack</h2><div class=grid>'+Object.keys(IN).map(k=>`<div class=it><b>${S.inv[k]}</b>${IN[k]}</div>`).join('')+'</div><h3>Tools (press 1–6 to equip)</h3><div class=grid>'+TN.slice(1).map((n,i)=>`<div class=it style="opacity:${own(i+1)?1:.35}"><b>${i<3?(own(i+1)?'✓':'–'):own(i+1)}</b>${n}</div>`).join('')+'</div>'}
+ if(panel==='craft'){h+='<h2>Workbench</h2>'+RC.map((r,i)=>{const ok=Object.keys(r.c).every(k=>S.inv[k]>=r.c[k]);return`<div class=rc><span><b>${r.n}</b><i>${r.d}. Needs ${Object.keys(r.c).map(k=>r.c[k]+' '+IN[k].toLowerCase()+' ('+S.inv[k]+')').join(', ')}</i></span><button data-c=${i} ${ok?'':'disabled'}>Craft</button></div>`}).join('')}
+ if(panel==='mis'){h+='<h2>Missions</h2>'+MS.map((m,i)=>`<div class="ms ${i<S.mi?'done':i===S.mi?'cur':''}"><b>${m.n}</b>${i>S.mi?' (locked)':m.o.map(([t,f,n])=>{const v=Math.min(f(),n);return`<div class="${v>=n?'ok':''}">${v>=n?'✓':'○'} ${t} ${n>1?v+'/'+n:''}</div>`}).join('')}</div>`).join('')}
+ if(panel==='map'){h+='<h2>World map</h2><canvas id=mp width=484 height=484></canvas>'}
+ if(panel==='pause'){h+=`<h2>Paused</h2><button class=pri data-a=res>Resume</button> <button data-a=save>Save now</button> <button data-a=new>Erase save and restart</button><h3>Settings</h3><p>Look sensitivity <input type=range min=.3 max=2.5 step=.1 value=${sens} data-s=sens></p><p><label><input type=checkbox data-s=shd ${rd.shadowMap.enabled?'checked':''}> Shadows</label></p><p>Controls: WASD move, mouse look (or hold right-click / arrow keys), Space jump, Shift sprint, E interact, left click use tool, 1–6 tools, I pack, C workbench, J missions, M map, Esc pause.</p>`}
+ $('ov').innerHTML='<div class=pn>'+h+'</div>';$('ov').style.display='flex';if(panel==='map')drawMap()}
+function drawMap(){const c=$('mp'),x=c.getContext('2d'),im=x.createImageData(121,121);for(let i=0;i<V;i++){const px=Math.round((tp.getX(i)+150)/2.5),pz=Math.round((tp.getZ(i)+150)/2.5),o=(pz*121+px)*4;im.data[o]=col[i*3]*255;im.data[o+1]=col[i*3+1]*255;im.data[o+2]=col[i*3+2]*255;im.data[o+3]=255}
+ const t=document.createElement('canvas');t.width=t.height=121;t.getContext('2d').putImageData(im,0,0);x.imageSmoothingEnabled=false;x.drawImage(t,0,0,484,484);
+ const m=(wx,wz)=>[(wx+150)/300*484,(wz+150)/300*484];x.strokeStyle='#3a9fd0cc';x.lineWidth=14;x.beginPath();for(let a=-150;a<=150;a+=10){const[mx,my]=m(a,rz(a));a===-150?x.moveTo(mx,my):x.lineTo(mx,my)}x.stroke();
+ x.font='bold 13px sans-serif';x.fillStyle='#fff';[['Base',0,0],['Station',PX,PZ],['Forest',-85,-5],['Savannah',85,-30],['Frontier',0,-115],['River',-90,rz(-90)+2]].forEach(([l,a,b])=>{const[mx,my]=m(a,b);x.fillText(l,mx-14,my)});
+ if(!S.st.saved){const[mx,my]=m(inj.x,inj.z);x.fillStyle='#ff4040';x.fillRect(mx-4,my-4,8,8)}
+ const[px,py]=m(P.x,P.z);x.save();x.translate(px,py);x.rotate(-P.ry+Math.PI);x.fillStyle='#ffe14a';x.beginPath();x.moveTo(0,-9);x.lineTo(7,7);x.lineTo(-7,7);x.fill();x.restore()}
+$('ov').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.p){panel=d.p;render()}else if(d.c!==undefined)craft(+d.c);else if(d.a==='res')closeP();else if(d.a==='save'){save();toast('Game saved')}else if(d.a==='new'){localStorage.removeItem(KEY);location.reload()}
+ else if(d.a==='start'){playing=true;closeP()}else if(d.a==='cont'){playing=true;closeP()}else if(d.a==='fresh'){localStorage.removeItem(KEY);location.reload()}});
+$('ov').addEventListener('input',e=>{const d=e.target.dataset.s;if(d==='sens')sens=+e.target.value;if(d==='shd')rd.shadowMap.enabled=e.target.checked});
+/* ---------- SAVE / LOAD ---------- */
+function save(){try{localStorage.setItem(KEY,JSON.stringify({S,x:P.x,y:P.y,z:P.z,yaw}))}catch(e){}}
+function load(){let d;try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!d||!d.S)return false;S=Object.assign(fresh(),d.S);P.x=d.x;P.y=d.y;P.z=d.z;yaw=d.yaw||0;
+ S.removed.forEach(id=>{const n=nodes[id];if(n){n.on=false;hide(n)}});S.planted.forEach(([x,z])=>plant(x,z,true));S.soilDone.forEach(i=>{const p=SP.find(p=>p.id===i);p&&fixSoil(p,true)});S.shelters.forEach(([x,z])=>shelter(x,z));
+ if(S.st.repaired)fixStation();if(S.st.saved)rescue(true);return true}
+const has=load();
+/* ---------- INPUT ---------- */
+addEventListener('keydown',e=>{keys[e.code]=1;if(!playing)return;if(e.code==='Escape'){panel?closeP():openP('pause');return}
+ const T={KeyI:'pack',KeyC:'craft',KeyJ:'mis',KeyM:'map'}[e.code];if(T){panel===T?closeP():openP(T);return}if(panel)return;
+ if(e.code==='KeyE'){const n=near();n&&act(n)}if(e.code.startsWith('Digit')){const i=+e.code[5]-1;if(i>=0&&i<6){if(own(i)){eq=i}else toast(TN[i]+' not available yet. Craft it at the workbench.')}}});
+addEventListener('keyup',e=>keys[e.code]=0);
+addEventListener('mousemove',e=>{if(!playing||panel)return;if(document.pointerLockElement||e.buttons&2){yaw-=e.movementX*.0025*sens;pitch=clamp(pitch+e.movementY*.0025*sens,-.2,1.2)}});
+addEventListener('mousedown',e=>{if(!playing||panel||e.button)return;if(!document.pointerLockElement)lock();useTool()});
+addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('pointerlockchange',()=>{$('ch').style.display=document.pointerLockElement?'block':'none';if(!document.pointerLockElement&&playing&&!panel)openP('pause')});
+/* ---------- MAIN UPDATE ---------- */
+const clk=new THREE.Clock();let hT=0,mT=0,sT=0,spT=0;
+function upd(dt){const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),r=(keys.KeyD?1:0)-(keys.KeyA?1:0);if(keys.ArrowLeft)yaw+=dt*2;if(keys.ArrowRight)yaw-=dt*2;if(keys.ArrowUp)pitch=clamp(pitch-dt,-.2,1.2);if(keys.ArrowDown)pitch=clamp(pitch+dt,-.2,1.2);
+ const mv=f||r;let dx=-Math.sin(yaw)*f+Math.cos(yaw)*r,dz=-Math.cos(yaw)*f-Math.sin(yaw)*r;const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;
+ const run=keys.ShiftLeft&&mv&&!S.tired&&S.stam>0;if(run){S.stam-=22*dt;if(S.stam<=0){S.stam=0;S.tired=1}}else{S.stam=Math.min(S.max,S.stam+14*dt);if(S.tired&&S.stam>25)S.tired=0}
+ const wade=P.y<.4&&hAt(P.x,P.z)<.2,sp=(run?10:6)*(wade?.6:1),k=Math.min(1,dt*12);P.vx+=((mv?dx*sp:0)-P.vx)*k;P.vz+=((mv?dz*sp:0)-P.vz)*k;P.x+=P.vx*dt;P.z+=P.vz*dt;
+ for(const c of cols){if(c[2]<=0)continue;const ex=P.x-c[0],ez=P.z-c[1],d=Math.hypot(ex,ez),m=c[2]+.45;if(d<m&&d>.001&&P.y<hAt(c[0],c[1])+c[3]){P.x=c[0]+ex/d*m;P.z=c[1]+ez/d*m}}
+ P.x=clamp(P.x,-146,146);P.z=clamp(P.z,-146,146);if(keys.Space&&P.g){P.vy=8.5;P.g=false}P.vy-=22*dt;P.y+=P.vy*dt;const gh=hAt(P.x,P.z);if(P.y<=gh){P.y=gh;P.vy=0;P.g=true}else if(P.y>gh+.15)P.g=false;
+ const spd=Math.hypot(P.vx,P.vz);if(spd>.5){let a=Math.atan2(P.vx,P.vz),d=a-P.ry;d=Math.atan2(Math.sin(d),Math.cos(d));P.ry+=d*Math.min(1,dt*14)}
+ P.ph+=spd*dt*1.5;const sw=Math.sin(P.ph)*Math.min(1,spd/5)*.9;lL.rotation.x=sw;lR.rotation.x=-sw;aL.rotation.x=-sw;P.sw=Math.max(0,P.sw-dt);aR.rotation.x=sw-Math.sin(P.sw/.35*Math.PI)*2.2;
+ pl.position.set(P.x,P.y,P.z);pl.rotation.y=P.ry;
+ if(wade&&wq()<45){S.hp-=(45-wq())/45*4*dt}else S.hp=Math.min(100,S.hp+.8*dt);if(S.hp<=0){S.hp=60;P.x=0;P.z=3;P.y=5;toast('The toxins overwhelmed you. You wake at base.')}
+ const n=near(),pr=$('pr');if(n){pr.style.display='block';pr.innerHTML='<kbd>E</kbd> '+LAB[n.k]+(n.k==='tree'?' (+2 wood)':'')}else pr.style.display='none';
+ TR.forEach(t=>{if(t.t<1){t.t=Math.min(1,t.t+dt/30);t.g.scale.setScalar(.12+.88*t.t)}});animUpd(dt);
+ if((toastT-=dt)<0)$('toast').style.display='none';
+ if((hT+=dt)>.25){hT=0;hud()}
+ if((mT+=dt)>.6){mT=0;const m=MS[S.mi];if(m&&m.o.every(([t,f,n])=>f()>=n)){toast('Mission complete: '+m.n);S.mi++;save()}atmos();if(!S.st.found&&Math.hypot(P.x-PX,P.z-PZ)<9){S.st.found=1;toast('You found the broken purification station')}}
+ if((spT+=dt)>3){spT=0;spawnTick()}if((sT+=dt)>15){sT=0;save()}}
+function loop(){requestAnimationFrame(loop);const t=clk.elapsedTime,dt=Math.min(.05,clk.getDelta());
+ if(playing&&!panel)upd(dt);else if(!playing){yaw+=dt*.08;pl.position.set(P.x,P.y,P.z)}
+ const ty=P.y+1.8,cx=P.x+Math.sin(yaw)*Math.cos(pitch)*7,cz=P.z+Math.cos(yaw)*Math.cos(pitch)*7,cy=Math.max(ty+Math.sin(pitch)*7,hAt(cx,cz)+.8);cam.position.set(cx,cy,cz);cam.lookAt(P.x,ty,P.z);
+ sun.position.set(P.x+40,P.y+70,P.z+25);sun.target.position.set(P.x,P.y,P.z);
+ water.position.y=Math.sin(t*1.2)*.05;rotor.rotation.y+=S.st.repaired?dt*3:0;if(mark)mark.position.y+=Math.sin(t*4)*.01;
+ clouds.forEach(g=>{g.position.x+=dt*1.5;if(g.position.x>220)g.position.x=-220});
+ const a=pgeo.attributes.position;for(let i=0;i<PN;i++){a.array[i*3+1]+=dt*(vit*1.2-.6);a.array[i*3]+=dt*.5;for(const j of[0,2]){const c=j?P.z:P.x;if(a.array[i*3+j]-c>35)a.array[i*3+j]-=70;if(a.array[i*3+j]-c<-35)a.array[i*3+j]+=70}if(a.array[i*3+1]<P.y-3)a.array[i*3+1]=P.y+22;if(a.array[i*3+1]>P.y+24)a.array[i*3+1]=P.y-2}a.needsUpdate=true;
+ rd.render(sc,cam)}
+/* ---------- START SCREEN ---------- */
+$('ov').innerHTML=`<div class=pn><h1>Last Breath</h1><p><b>Earth’s Final Ecosystem · 2085.</b> You wake in an abandoned Earth Revival Initiative base. The forest is dead, the river is poison and the savannah is silent. Walk out, gather what remains, and bring the planet back to life.</p><p>WASD move · mouse look (hold right-click if the mouse is not captured) · Space jump · Shift sprint · E interact · left click use tool · 1–6 tools · I pack · C workbench · J missions · M map · Esc pause</p>${has?'<button class=pri data-a=cont>Continue</button> <button data-a=fresh>New game</button>':'<button class=pri data-a=start>Start</button>'}</div>`;
+hud();atmos();loop();
+</script></body></html>
